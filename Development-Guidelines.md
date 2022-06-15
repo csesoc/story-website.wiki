@@ -3,6 +3,7 @@ Some guidelines for project development:
 ## Developing
 
 - Follow the style guide for the language you're writing in - e.g. `snake_case` for function names in Python, `camelCase` in JavaScript.
+- Write comments! It not only helps when other people read your code, but when you read code that you wrote a while ago.
 
 ## Git
 
@@ -13,4 +14,5 @@ Some guidelines for project development:
 ## Testing
 
 - Do test-driven development (*especially* for backend), with testing as black-box as you can get.
+- Check the coverage of your tests!
 - Sometimes making tests completely black-box may be inconvenient (e.g. instead of adding a user directly into a database to test for repeating usernames, black-box testing dictates we have to access the `register` endpoint, which involves sending a verification email, checking for emails etc.), in which case the test doesn't have to be completely black-box.
