@@ -1,5 +1,9 @@
 Some guidelines for project development:
 
+## Developing
+
+- Follow the style guide for the language you're writing in - e.g. `snake_case` for function names in Python, `camelCase` in JavaScript.
+
 ## Git
 
 - Follow the commit format outlined in [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), specifically the "commit message with scope" section. We should try and use `feat:`, `fix:` and `merge` to delineate different types of commits (and make our commit messages seem more readable), but the rest doesn't need to be followed super strictly.
