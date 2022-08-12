@@ -1,16 +1,40 @@
-In this project, we're going to be writing automated emails fairly frequently - for example, when a user requests to have their username or password changed. Below is a guide to Mailtrap, the testing platform we're using to simulate automated emails, and how to write both code to send emails and testing code to simulate receiving emails.
+In this project, we're going to be writing automated emails fairly frequently - for example, when a user requests to have their username or password changed. You should be using **mocking** when testing email sending/receiving, since actually sending/receiving emails takes a lot of time, and requires wrangling with 3rd-party apps that could go down in an instant.
 
-## Mailtrap
+## Mocking
 
-[Mailtrap](https://mailtrap.io) is a service that allows us to simulate the sending and receiving of emails without actually doing so. This is very useful, since it allows us to make changes to our automated emails (add more info, change styling) without these emails being released to the general public. Furthermore, because Google disabled less secure apps, we can no longer use regular Gmail accounts to send/receive emails programmatically, and thus we have to rely on a third-party platform.
+**Mocking** is the practice of substituting a system for a simplified version of that system that we've made. For example, the most common thing to mock is a database - calling a database when testing can be costly, so it makes sense to simulate some database behaviour in a custom class, and use that in our testing instead of an actual PostgresQL instance.
 
-I have created a Mailtrap account under `competitions@csesoc.org.au`, and you can log in to the account to see if your tests work properly. Be sure to empty the inbox frequently, as there is a limit of 50 emails in the free plan.
+In `test/mock/mock_mail.py`, I've set up a fake mail server that stores all emails being sent into an array that can be accessed via `mailbox.get_message()`. Below is the code:
 
-## Sending emails
+```py
+import email
+import flask_mail
 
-You can use the functionality provided by `flask-mail` to send emails via Mailtrap (or any other email address that you have access to, once we switch over).
+class MockMail:
+    def __init__(self):
+        self.ascii_attachments = False
+        self.messages = []
 
-All you have to do is construct a `Message` according to [`flask-mail`'s specs for messages](https://pythonhosted.org/Flask-Mail/#sending-messages), and import the `mail` variable from `common.plugins`. An example to send an email with Mailtrap:
+    def init_app(self, app):
+        app.extensions = getattr(app, 'extensions', {})
+        app.extensions['mail'] = self
+
+    def send(self, message: flask_mail.Message):
+        self.messages.append(message.as_bytes())
+
+    def get_message(self, n):
+        return email.message_from_bytes(self.messages[n])
+
+mailbox = MockMail()
+```
+
+There's a couple of functions in there to ensure that our mock system plays nicely with the rest of Flask, but otherwise it's very straightforward - when we send an email using regular Flask, it gets stored in `self.messages` as raw bytes, and when we receive a message it gets formatted using the `email` library.
+
+### Sending emails
+
+You can use the functionality provided by `flask-mail` to send emails. Sending emails works the same regardless of whether or not you're using a real mail server, `MockMail` or Mailtrap - if any issues arise, ping me (`@hanyuone`) on Discord.
+
+All you have to do is construct a `Message` according to [`flask-mail`'s specs for messages](https://pythonhosted.org/Flask-Mail/#sending-messages), and import the `mail` variable from `common.plugins`. An example to send an email:
 
 ```python
 from flask_mail import Message
@@ -33,7 +57,57 @@ def register():
 
 To write a message in HTML (which is what we'll be doing), you will need to use `message.html` instead of `message.body`.
 
-## Receiving emails
+### Receiving emails
+
+Receiving emails is extremely easy, all we have to do is `from test.mock.mock_mail import mailbox`, and access individual emails through `mailbox.get_message()`. Use `.get_message(-1)` to get the most recent email, since all we're doing under the hood in that function is accessing an array via its index.
+
+You will need to use the `mocker` fixture from `pytest_mock` as well in all tests where you need to fake sending/receiving emails - this can be done by adding an extra argument besides `client` in your test function. Furthermore, you will need to **patch** any endpoints that send emails (or anywhere that imports `from common.plugins import mail`) with our `mailbox`.
+
+A commentated example of this is shown below, in a unit test that tests whether an email is received properly or not when registering:
+
+```py
+def test_register_success(client, mocker):
+    # In `routes/auth.py`, we import `from common.plugins import mail`. Python essentially "copy-pastes"
+    # that `mail` object into `routes.auth`. The way `mocker` works is that we need to mock every single
+    # place that the object we're mocking is *used*, not where it's *defined* - even though we've already
+    # mocked `common.plugins.mail` in other places, that's not enough. This is why we need this line.
+    mocker.patch("routes.auth.mail", mailbox)
+
+    clear_all()
+
+    # Now, we can use `mailbox` completely normally, and requests via `client.post` should
+    # alter `mailbox` instead of actually sending emails!
+    before = len(mailbox.messages)
+
+    # Register normally
+    response = client.post("/auth/register", json={
+        "email": "asdfghjkl@gmail.com",
+        "username": "asdf",
+        "password": "foobar123"
+    })
+
+    assert response.status_code == 200
+
+    # Check that an email was in fact sent
+    after = len(mailbox.messages)
+
+    assert after == before + 1
+
+    # Verify recipient
+    parsed_email = mailbox.get_message(-1)
+
+    assert parsed_email["To"] == "asdfghjkl@gmail.com"
+```
+
+## Mailtrap
+
+> Mailtrap should be used as a **LAST RESORT**, ideally only for testing styling. This guide is kept here for posterity, but please refer to the guide on mocking above for functionality testing.
+
+[Mailtrap](https://mailtrap.io) is a service that allows us to simulate the sending and receiving of emails without actually doing so. This is very useful, since it allows us to make changes to our automated emails (add more info, change styling) without these emails being released to the general public. Furthermore, because Google disabled less secure apps, we can no longer use regular Gmail accounts to send/receive emails programmatically, and thus we have to rely on a third-party platform.
+
+I have created a Mailtrap account under `competitions@csesoc.org.au`, and you can log in to the account to see if your tests work properly. Be sure to empty the inbox frequently, as there is a limit of 50 emails in the free plan.
+
+### Receiving emails in tests
 
 When testing out our backend, we will need to see if emails are actually being sent, and if the content inside those emails are what we expect. Mailtrap uses POP3, so to read emails, we will have to use `poplib` (which is a pre-installed package in Python).
 
